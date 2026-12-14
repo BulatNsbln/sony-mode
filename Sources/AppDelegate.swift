@@ -119,8 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             levelMenu.addItem(item)
         }
         levelItem.submenu = levelMenu
+        levelItem.image = symbolImage("slider.horizontal.3", levelItem.title)
         menu.addItem(levelItem)
 
+        voiceItem.image = symbolImage("waveform.and.person.filled", voiceItem.title)
+            ?? symbolImage("person.bubble", voiceItem.title)
         voiceItem.action = #selector(voiceChosen)
         voiceItem.target = self
         MenuRowView.attach(to: voiceItem, reserveImage: true)
