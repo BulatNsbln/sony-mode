@@ -18,7 +18,15 @@ jobs:
   build:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 commit ids, which actions/checkout
+      # can't fetch yet, so plain git does the checkout instead.
+      - name: Check out
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --no-checkout \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout --detach "$GITHUB_SHA"
 
       - name: Build
         run: bash build.sh
@@ -29,10 +37,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" SonyMode.zip --clobber
           else
-            gh release create "$TAG" SonyMode.zip --title "Sony Mode $TAG" --generate-notes
+            gh release create "$TAG" SonyMode.zip --target "$GITHUB_SHA" --title "Sony Mode $TAG" --generate-notes
           fi
