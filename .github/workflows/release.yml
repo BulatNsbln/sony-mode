@@ -1,0 +1,38 @@
+name: Release
+
+# Builds SonyMode.app on GitHub's macOS machines and attaches it to a release.
+# Start it by pushing a tag like v1.0.1, or by hand from the Actions tab.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (e.g. v1.0.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: bash build.sh
+
+      - name: Zip
+        run: ditto -c -k --keepParent build/SonyMode.app SonyMode.zip
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" SonyMode.zip --clobber
+          else
+            gh release create "$TAG" SonyMode.zip --title "Sony Mode $TAG" --generate-notes
+          fi
