@@ -69,6 +69,12 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private var waiterCounter = 0
     private var openAttempt = 0
     private var busy = false
+    /// True while the menu is open: the channel stays open between exchanges.
+    private var holding = false
+
+    /// Called when the headphones report a change on their own (listening
+    /// mode, noise control or battery) while the channel is held open.
+    var onChange: (() -> Void)?
 
     // Learned on connect.
     private var bgmType: UInt8? = nil
@@ -161,6 +167,27 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
         }
     }
 
+    /// Opens the channel, reads everything and keeps the channel open, so
+    /// changes made on the headphones or the phone show up at once.
+    /// Call `stopWatching()` to let go of it.
+    func startWatching() async throws -> HeadphoneStatus {
+        holding = true
+        do {
+            return try await withSession { try await self.currentStatus() }
+        } catch {
+            holding = false
+            if !busy { disconnect() }
+            throw error
+        }
+    }
+
+    /// Closes the held channel. If an exchange is still running, it closes
+    /// the channel itself when it ends.
+    func stopWatching() {
+        holding = false
+        if !busy { disconnect() }
+    }
+
     func disconnect() {
         if let ch = channel {
             _ = ch.setDelegate(nil)
@@ -174,17 +201,18 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     // MARK: Session handling
 
-    /// Opens the channel, runs `body` and closes the channel straight away on
-    /// every path. The headphones serve one control app at a time, so holding
-    /// the channel would keep the phone's Sony app out.
+    /// Opens the channel (unless it is held open), runs `body` and closes the
+    /// channel straight away on every path unless it is being held. The
+    /// headphones serve one control app at a time, so holding the channel
+    /// keeps the phone's Sony app out: that only happens while the menu is open.
     private func withSession<T>(_ body: () async throws -> T) async throws -> T {
         while busy { try await Task.sleep(nanoseconds: 50_000_000) }
         busy = true
         defer {
-            disconnect()
+            if !holding { disconnect() }
             busy = false
         }
-        try await open()
+        if channel == nil { try await open() }
         return try await body()
     }
 
@@ -389,6 +417,14 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
         }
     }
 
+    /// Messages the headphones send on their own when something changes.
+    private static let changeNotifications: Set<UInt8> = [
+        MDR.Cmd.audioNtfyParam.rawValue,   // listening mode
+        MDR.Cmd.audioNtfyStatus.rawValue,  // listening mode availability
+        MDR.ncAsmNtfyParam,                // noise control
+        MDR.powerNtfyStatus,               // battery
+    ]
+
     private func handleIncoming(_ bytes: [UInt8]) {
         rxBuffer += bytes
         for frame in MDR.extractFrames(from: &rxBuffer) {
@@ -418,6 +454,10 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             } else {
                 inbox.append(msg.payload)
                 if inbox.count > 64 { inbox.removeFirst(inbox.count - 64) }
+                if holding, let first = msg.payload.first, Self.changeNotifications.contains(first) {
+                    log("change notification 0x\(String(first, radix: 16))")
+                    onChange?()
+                }
             }
         }
     }

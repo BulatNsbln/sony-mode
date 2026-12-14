@@ -15,8 +15,8 @@ Bluetooth straight from your Mac, without picking up your phone.
 The menu bar icon shows the current listening mode (note, cup, film) and the
 battery level. The menu has:
 
-- battery level and the time the values were read (they refresh each time you
-  open the menu);
+- battery level and connection status (the values are read when you open the
+  menu and update live while it stays open);
 - listening mode: Standard ⌘1, Background Music ⌘2, Cinema ⌘3;
 - noise control: Noise Cancelling ⌘4, Ambient Sound ⌘5, Off ⌘6;
 - Ambient Sound Level from 1 to 20, and Focus on Voice;
@@ -38,16 +38,17 @@ when you switch something from the Mac, Sound Connect on the phone loses its
 connection. To get it back, reopen Sound Connect or tap reconnect in it. Audio
 keeps playing on both devices.
 
-The app opens the channel only when you open its menu or pick something in it,
-and closes it right after. When you click the menu bar icon, the menu opens at
-once with the last known values and an "Updating…" line, and within a couple
-of seconds the current mode, noise control and battery fill in. If you open the
-menu again within 10 seconds of the last read, it doesn't read again. After
-every change the app reads everything again too.
+The app holds the channel only while its menu is open. When you click the menu
+bar icon, the menu opens at once with the last known values and an "Updating…"
+line, and within a couple of seconds the current mode, noise control and battery
+fill in. While the menu stays open, the app keeps the channel and shows changes
+made on the headphones or the phone right away. When the menu closes, the app
+lets go of the channel. Picking an item opens the channel for that change only,
+and the app reads everything back afterwards.
 
-Each read or change holds the channel for a second or two, and that is the
-moment Sound Connect on the phone loses its connection. The app never talks to
-the headphones in the background: not on launch and not when they connect.
+So Sound Connect on the phone is cut off only while the menu is open (and for
+a second or two during a change). The app never talks to the headphones in the
+background: not on launch and not when they connect.
 
 ## Requirements
 

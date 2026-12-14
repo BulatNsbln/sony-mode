@@ -1,11 +1,11 @@
 // Menu bar UI: an icon (with the battery level) in the menu bar; its menu has
 // the listening modes, noise control and the ambient sound level.
 //
-// Every read or change opens the control channel for a moment, and while it
-// is open the phone's Sony app loses its connection. So the app talks to the
-// headphones only when you open its menu (one read, then the channel closes
-// at once) or pick something in it. Opening the menu again within 10 seconds
-// of the last exchange doesn't read again.
+// While the control channel is open, the phone's Sony app loses its
+// connection. So the app holds the channel only while its menu is open: it
+// reads everything when the menu opens, shows changes made on the headphones
+// or the phone as they happen, and lets go of the channel when the menu
+// closes. Picking an item opens the channel for that change only.
 
 import AppKit
 
@@ -25,9 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var status: HeadphoneStatus?
     private var lastError: String?
     private var working = false
-    /// When the last exchange with the headphones ended (for the 10 s pause).
-    private var lastExchange: Date?
-    private let rereadPause: TimeInterval = 10
+    /// True while the menu is open and the channel is held.
+    private var menuOpen = false
+    /// A pending re-read after the headphones reported a change.
+    private var liveRefresh: Task<Void, Never>?
+    /// The menu opened while a change was still running: start watching after it.
+    private var watchPending = false
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -43,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = buildMenu()
         menu.delegate = self
         statusItem.menu = menu
+        headphones.onChange = { [weak self] in self?.scheduleLiveRefresh() }
         updateUI()
         // No reads on launch: the first read happens when the menu opens.
     }
@@ -163,6 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if working {
             timeLine.title = tr("Updating…", "Обновляю…")
+        } else if menuOpen, status != nil, lastError == nil {
+            timeLine.title = tr("Connected: changes show up live", "На связи: изменения видны сразу")
         } else if let status {
             timeLine.title = tr("Read at \(timeFormatter.string(from: status.readAt))", "Прочитано в \(timeFormatter.string(from: status.readAt))")
         } else {
@@ -241,12 +247,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: NSMenuDelegate
 
-    /// Reads everything once when the menu opens. The items update while the
-    /// menu stays open, and the channel closes as soon as the read is done.
+    /// Opens the channel and reads everything when the menu opens. The channel
+    /// stays open, and the items update live, until the menu closes.
     func menuWillOpen(_ menu: NSMenu) {
-        guard menu === statusItem.menu, !working else { return }
-        if let lastExchange, Date().timeIntervalSince(lastExchange) < rereadPause { return }
-        run { try await self.headphones.readStatus() }
+        guard menu === statusItem.menu else { return }
+        menuOpen = true
+        guard !working else { watchPending = true; return }
+        run { try await self.headphones.startWatching() }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        menuOpen = false
+        watchPending = false
+        liveRefresh?.cancel()
+        liveRefresh = nil
+        headphones.stopWatching()
+    }
+
+    /// The headphones send several notices for one change, so wait a moment
+    /// and read everything once.
+    private func scheduleLiveRefresh() {
+        guard menuOpen, liveRefresh == nil else { return }
+        liveRefresh = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.liveRefresh = nil
+            guard self.menuOpen, !self.working else { return }
+            do {
+                self.status = try await self.headphones.readStatus()
+                self.lastError = nil
+            } catch {
+                self.lastError = error.localizedDescription
+            }
+            self.updateUI()
+        }
     }
 
     @objc private func quitChosen() {
@@ -266,8 +301,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 lastError = error.localizedDescription
             }
             working = false
-            lastExchange = Date()
             updateUI()
+            if watchPending {
+                watchPending = false
+                if menuOpen { run { try await self.headphones.startWatching() } }
+            }
         }
     }
 }
