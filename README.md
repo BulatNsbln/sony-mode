@@ -1,53 +1,56 @@
-# Sony Mode: переключатель режимов для наушников Sony WH-1000XM6 на Mac
+# Sony Mode: listening mode switcher for Sony WH-1000XM6 on macOS
 
-**Только для Sony WH-1000XM6.** С другими наушниками Sony (XM5, XM4, WF-серия и
-прочие) приложение не проверялось и, скорее всего, работать не будет.
+**For Sony WH-1000XM6 only.** It has not been tested with any other Sony
+headphones (XM5, XM4, the WF series and so on) and most likely won't work with them.
 
-## Что это и зачем
+## What it is
 
-У WH-1000XM6 есть режимы прослушивания («Фоновая музыка», «Кино») и настройки
-шумоподавления, но Sony даёт менять их только из приложения Sound Connect на
-телефоне. Для Mac официального приложения нет.
+The WH-1000XM6 have listening modes (Background Music, Cinema) and noise
+cancelling settings, but Sony only lets you change them from the Sound Connect
+app on your phone. There is no official app for the Mac.
 
-Sony Mode закрывает этот пробел: это маленькое приложение в строке меню macOS,
-которое по Bluetooth переключает режимы наушников прямо с Mac, без телефона.
+Sony Mode is a small macOS menu bar app that switches these settings over
+Bluetooth straight from your Mac, without picking up your phone.
 
-Значок в строке меню показывает текущий режим (нота, чашка, плёнка) и заряд
-наушников. В меню:
+The menu bar icon shows the current listening mode (note, cup, film) and the
+battery level. The menu has:
 
-- заряд и время, когда значения прочитаны;
-- режим прослушивания: «Стандарт» ⌘1, «Фоновая музыка» ⌘2, «Кино» ⌘3;
-- шумоподавление: «Шумоподавление» ⌘4, «Окружающий звук» ⌘5, «Выключено» ⌘6;
-- уровень окружающего звука от 1 до 20 и «Акцент на голосе»;
-- «Обновить» ⌘R: прочитать всё заново.
+- battery level and the time the values were read;
+- listening mode: Standard ⌘1, Background Music ⌘2, Cinema ⌘3;
+- noise control: Noise Cancelling ⌘4, Ambient Sound ⌘5, Off ⌘6;
+- ambient sound level from 1 to 20, and Focus on Voice;
+- Refresh ⌘R: read everything again.
 
-Это неофициальный проект, Sony к нему отношения не имеет.
+The app's menu and messages are in Russian.
 
-## Как оно уживается с приложением на телефоне
+This is an unofficial project and is not affiliated with Sony.
 
-Приложение общается с наушниками по тому же каналу управления, что и Sony Sound
-Connect на телефоне. Наушники держат этот канал только для одного приложения
-сразу, даже если по multipoint подключены и к маку, и к телефону. Поэтому в
-момент переключения с мака Sound Connect на телефоне теряет связь: чтобы он
-снова видел наушники, откройте его заново или нажмите в нём повторное подключение.
-Звук на обоих устройствах при этом не прерывается.
+## Living with the phone app
 
-Приложение открывает канал только по вашему нажатию и закрывает его сразу
-после команды. Само по себе, при запуске или при подключении наушников, оно к
-ним не обращается. Поэтому в меню видны значения на момент последнего чтения:
-чтобы узнать свежий заряд или режим, нажмите «Обновить». Каждое нажатие (смена
-режима, шумоподавления или «Обновить») занимает канал на секунду-две и тоже
-отключает Sound Connect на телефоне. После любой смены приложение заодно
-читает всё заново, так что отдельно нажимать «Обновить» не нужно.
+The app talks to the headphones over the same control channel as Sony Sound
+Connect on your phone. The headphones give that channel to one app at a time,
+even when they are connected to both the Mac and the phone via multipoint. So
+when you switch something from the Mac, Sound Connect on the phone loses its
+connection. To get it back, reopen Sound Connect or tap reconnect in it. Audio
+keeps playing on both devices.
 
-## Что нужно
+The app opens the channel only when you click something and closes it right
+after the command. It never talks to the headphones on its own, not on launch
+and not when they connect. So the menu shows the values from the last read:
+click Refresh to get the current battery or mode. Each click (mode change,
+noise control or Refresh) holds the channel for a second or two and also
+disconnects Sound Connect on the phone. After every change the app reads
+everything again, so there's no need to click Refresh separately.
 
-- macOS 13 или новее.
-- Command Line Tools (полный Xcode не нужен). Проверка: `xcrun swiftc --version`.
-  Если команды нет: `xcode-select --install`.
-- Наушники подключены к маку по Bluetooth (с multipoint можно одновременно с iPhone).
+## Requirements
 
-## Сборка и установка
+- macOS 13 or later.
+- Command Line Tools (full Xcode is not needed). Check with `xcrun swiftc --version`.
+  If the command is missing, run `xcode-select --install`.
+- Headphones connected to the Mac over Bluetooth (with multipoint they can be
+  connected to your iPhone at the same time).
+
+## Build and install
 
 ```bash
 git clone https://github.com/BulatNsbln/sony-mode.git
@@ -55,52 +58,57 @@ cd sony-mode
 bash build.sh install
 ```
 
-Скрипт соберёт `build/SonyMode.app`, скопирует его в «Программы» и запустит.
-Без `install` он только соберёт приложение.
+The script builds `build/SonyMode.app`, copies it to Applications and launches it.
+Without `install` it only builds the app.
 
-При первом переключении macOS спросит доступ к Bluetooth: нужно разрешить.
-Если окно не появилось: Системные настройки → Конфиденциальность и безопасность →
-Bluetooth → включить Sony Mode. После пересборки macOS может спросить ещё раз.
+On the first switch macOS asks for Bluetooth access: allow it. If no prompt
+appears, go to System Settings → Privacy & Security → Bluetooth and turn on
+Sony Mode. macOS may ask again after a rebuild.
 
-Чтобы приложение запускалось само: Системные настройки → Основные → Объекты входа →
-«+» → SonyMode.
+To start the app at login: System Settings → General → Login Items → "+" → SonyMode.
 
-## Если не работает
+## Troubleshooting
 
-- «Не нашёл WH-1000XM6»: наушники не подключены к маку. Подключите их в меню Bluetooth.
-- «Не удалось открыть канал» или «Наушники не ответили»: закройте Sound Connect на
-  телефоне и попробуйте ещё раз.
-- «Наушники сейчас не дают включить…»: режимы прослушивания недоступны во время
-  звонка, при подключении через LE Audio и иногда с голосовым управлением.
-- Нет заряда или пунктов шумоподавления: наушники не сообщили, что их
-  поддерживают. Пришлите строки из «Консоли» (см. ниже).
-- Подробный журнал: откройте «Консоль», в поиске введите `SonyMode`.
-  Строки с `[SonyMode]` показывают, что отправлено и что ответили наушники.
+- "Не нашёл WH-1000XM6" (WH-1000XM6 not found): the headphones aren't connected
+  to the Mac. Connect them from the Bluetooth menu.
+- "Не удалось открыть канал" or "Наушники не ответили" (couldn't open the channel,
+  headphones didn't respond): close Sound Connect on your phone and try again.
+- "Наушники сейчас не дают включить…" (the headphones won't allow it right now):
+  listening modes are not available during a call, over LE Audio, and sometimes
+  with the voice assistant on.
+- No battery or noise control items: the headphones didn't report support for
+  them. Check the log (see below).
+- Detailed log: open Console and search for `SonyMode`. Lines with `[SonyMode]`
+  show what was sent and what the headphones answered.
 
-## Откуда известны команды
+## Where the commands come from
 
-Sony не публикует протокол. Команды взяты из открытых проектов, где WH-1000XM6
-отмечены как поддерживаемые:
+Sony doesn't publish the protocol. The commands come from open source projects
+that list the WH-1000XM6 as supported:
 
-- SonyHeadphonesClient (mos9527, лицензия MIT): https://github.com/mos9527/SonyHeadphonesClient
+- SonyHeadphonesClient (mos9527, MIT License): https://github.com/mos9527/SonyHeadphonesClient
 - BudsLink (maniacx): https://github.com/maniacx/BudsLink
-- Open Sound Connect (rolottr, лицензия MIT): https://github.com/rolottr/open-sound-connect
+- Open Sound Connect (rolottr, MIT License): https://github.com/rolottr/open-sound-connect
 
-Код из них не копировался, взяты только форматы сообщений:
+No code was copied from them, only the message formats:
 
-- кадр `3E | тип, номер, длина, данные, контрольная сумма | 3C`, служба Bluetooth `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`;
-- «Кино» включить: `E8 04 00`, выключить: `E8 04 01`;
-- «Фоновая музыка» включить: `E8 03 00 <комната>`, выключить: `E8 03 01 <комната>`;
-- «Стандарт» = оба режима выключены;
-- перед включением приложение спрашивает у наушников, доступен ли режим (`E2 <тип>`),
-  потому что включение недоступного режима может перезагрузить наушники;
-- заряд: `22 00` или `22 08`, ответ `23 <тип> <процент> <зарядка>`;
-- шумоподавление на XM6: `66 19` читает, `68 19 01 <вкл> <режим> <голос> <уровень> <авто> <чувствительность>`
-  записывает. Приложение сначала читает текущие значения и меняет только нужное.
+- frame `3E | type, sequence, length, payload, checksum | 3C`, Bluetooth service `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`;
+- Cinema on: `E8 04 00`, off: `E8 04 01`;
+- Background Music on: `E8 03 00 <room>`, off: `E8 03 01 <room>`;
+- Standard = both modes off;
+- before turning a mode on, the app asks the headphones whether it's available
+  (`E2 <type>`), because turning on an unavailable mode can reboot them;
+- battery: `22 00` or `22 08`, reply `23 <type> <percent> <charging>`;
+- noise control on the XM6: `66 19` reads, `68 19 01 <on> <mode> <voice> <level> <auto> <sensitivity>`
+  writes. The app reads the current values first and changes only what's needed.
 
-## Файлы
+## Files
 
-- `Sources/Protocol.swift`: кадры, контрольная сумма, команды (без зависимостей от macOS).
-- `Sources/Headphones.swift`: подключение по Bluetooth (IOBluetooth, RFCOMM).
-- `Sources/AppDelegate.swift`, `Sources/main.swift`: меню в строке меню.
-- `Info.plist`, `build.sh`: сборка .app без Xcode.
+- `Sources/Protocol.swift`: frames, checksum, commands (no macOS dependencies).
+- `Sources/Headphones.swift`: Bluetooth connection (IOBluetooth, RFCOMM).
+- `Sources/AppDelegate.swift`, `Sources/main.swift`: the menu bar menu.
+- `Info.plist`, `build.sh`: building the .app without Xcode.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
