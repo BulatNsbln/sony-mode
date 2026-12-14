@@ -124,8 +124,13 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             guard let payload = MDR.setNoise(type, noise) else {
                 throw HeadphonesError(tr("Unknown noise control type.", "Неизвестный тип шумоподавления."))
             }
-            try await self.send(payload)
-            try await Task.sleep(nanoseconds: 300_000_000)
+            let target = noise
+            for attempt in 1...2 {
+                self.log("noise -> enabled=\(target.enabled) ambient=\(target.ambient) voice=\(target.focusOnVoice) level=\(target.level), attempt \(attempt)")
+                try await self.send(payload)
+                if try await self.waitForNoise(type, target) { break }
+                if attempt == 2 { self.log("noise change not confirmed") }
+            }
             return try await self.currentStatus()
         }
     }
@@ -140,29 +145,25 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
             switch target {
             case .standard:
-                if cinemaOn { try await self.send(MDR.setCinema(false)) }
-                if bgmOn, let t = self.bgmType {
-                    try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
-                }
+                if cinemaOn { try await self.turnCinema(false) }
+                if bgmOn, let t = self.bgmType { try await self.turnBGM(type: t, false) }
             case .cinema:
                 guard self.cinemaSupported else { throw HeadphonesError(tr("The headphones didn't report support for Cinema mode.", "Наушники не сообщили, что поддерживают режим «Кино».")) }
                 if !cinemaOn {
+                    // Turn the other mode off first and wait until the
+                    // headphones confirm it, then check and switch.
+                    if bgmOn, let t = self.bgmType { try await self.turnBGM(type: t, false) }
                     try await self.checkAvailable(type: MDR.typeCinema, name: tr("Cinema", "Кино"))
-                    if bgmOn, let t = self.bgmType {
-                        try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
-                    }
-                    try await self.send(MDR.setCinema(true))
+                    try await self.turnCinema(true)
                 }
             case .backgroundMusic:
                 guard let t = self.bgmType else { throw HeadphonesError(tr("The headphones didn't report support for Background Music.", "Наушники не сообщили, что поддерживают «Фоновую музыку».")) }
                 if !bgmOn {
+                    if cinemaOn { try await self.turnCinema(false) }
                     try await self.checkAvailable(type: t, name: tr("Background Music", "Фоновая музыка"))
-                    if cinemaOn { try await self.send(MDR.setCinema(false)) }
-                    try await self.send(MDR.setBGM(type: t, enabled: true, roomSize: self.bgmRoomSize))
+                    try await self.turnBGM(type: t, true)
                 }
             }
-            // Give the headphones a moment, then read back what they report.
-            try await Task.sleep(nanoseconds: 300_000_000)
             return try await self.currentStatus()
         }
     }
@@ -358,6 +359,46 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
         return MDR.paramIsOn(reply)
     }
 
+    /// Switches Cinema and waits until the headphones report the new state.
+    /// Sends the command once more if the first one was ignored.
+    private func turnCinema(_ on: Bool) async throws {
+        for attempt in 1...2 {
+            log("cinema -> \(on ? "on" : "off"), attempt \(attempt)")
+            try await send(MDR.setCinema(on))
+            if try await waitUntil(type: MDR.typeCinema, is: on) { return }
+        }
+        log("cinema change not confirmed")
+    }
+
+    /// Switches Background Music and waits until the headphones report it.
+    private func turnBGM(type: UInt8, _ on: Bool) async throws {
+        for attempt in 1...2 {
+            log("bgm -> \(on ? "on" : "off"), attempt \(attempt)")
+            try await send(MDR.setBGM(type: type, enabled: on, roomSize: bgmRoomSize))
+            if try await waitUntil(type: type, is: on) { return }
+        }
+        log("bgm change not confirmed")
+    }
+
+    /// Reads a mode's on/off state every 250 ms for up to 2.5 s.
+    private func waitUntil(type: UInt8, is on: Bool) async throws -> Bool {
+        for _ in 0..<10 {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            if try await readOn(type: type) == on { return true }
+        }
+        return false
+    }
+
+    /// Reads noise control every 250 ms for up to 2.5 s until it matches.
+    private func waitForNoise(_ type: UInt8, _ target: NoiseState) async throws -> Bool {
+        for _ in 0..<10 {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            guard let n = try await readNoise(type) else { continue }
+            if n.enabled == target.enabled && (!target.enabled || n.ambient == target.ambient) { return true }
+        }
+        return false
+    }
+
     /// Asks the headphones right before switching a mode on: switching on a
     /// mode they report unavailable can make them restart.
     private func checkAvailable(type: UInt8, name: String) async throws {
@@ -433,6 +474,8 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
                 continue
             }
             if msg.type == MDR.DataType.ack.rawValue {
+                // The protocol takes the next sequence id from the ACK.
+                sendSequence = msg.sequence
                 ackArrived = true
                 if let w = ackWaiter {
                     ackWaiter = nil

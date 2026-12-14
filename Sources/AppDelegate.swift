@@ -31,6 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var liveRefresh: Task<Void, Never>?
     /// The menu opened while a change was still running: start watching after it.
     private var watchPending = false
+    /// A choice made while another exchange was running: done right after it.
+    private var pendingAction: (() async throws -> HeadphoneStatus)?
+    /// The menu closed: let go of the channel a little later, so a choice
+    /// made in the menu reuses the open channel instead of reopening it.
+    private var releasePending = false
+    private var releaseTask: Task<Void, Never>?
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -57,6 +63,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
+    /// Noise control items, top to bottom (shortcuts ⌘4, ⌘5, ⌘6).
+    private static let noiseOrder: [NoiseMode] = [.noiseCancelling, .off, .ambient]
+
+    private static func noiseSymbol(_ mode: NoiseMode) -> String {
+        switch mode {
+        case .noiseCancelling: return "person.wave.2"
+        case .off: return "speaker.wave.2"
+        case .ambient: return "ear"
+        }
+    }
+
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -79,16 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(header(tr("Noise Control", "Шумоподавление")))
-        let noises: [(NoiseMode, String, String)] = [
-            (.noiseCancelling, "4", "person.wave.2"),
-            (.off, "5", "speaker.wave.2"),
-            (.ambient, "6", "ear"),
-        ]
-        for (index, entry) in noises.enumerated() {
+        for (index, mode) in Self.noiseOrder.enumerated() {
+            let entry = (mode, "\(index + 4)", Self.noiseSymbol(mode))
             let item = NSMenuItem(title: entry.0.title, action: #selector(noiseChosen(_:)), keyEquivalent: entry.1)
             item.target = self
             item.tag = index
-            item.representedObject = entry.0
             item.image = symbolImage(entry.2, entry.0.title)
             noiseItems[entry.0] = item
             menu.addItem(item)
@@ -215,7 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func noiseChosen(_ sender: NSMenuItem) {
-        guard let mode = sender.representedObject as? NoiseMode else { return }
+        guard Self.noiseOrder.indices.contains(sender.tag) else { return }
+        let mode = Self.noiseOrder[sender.tag]
         run {
             try await self.headphones.setNoise { n in
                 switch mode {
@@ -253,6 +266,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }
         menuOpen = true
+        releaseTask?.cancel()
+        releaseTask = nil
+        releasePending = false
         guard !working else { watchPending = true; return }
         run { try await self.headphones.startWatching() }
     }
@@ -263,6 +279,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watchPending = false
         liveRefresh?.cancel()
         liveRefresh = nil
+        releasePending = true
+        releaseTask?.cancel()
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.releaseTask = nil
+            self.releaseIfIdle()
+        }
+    }
+
+    private func releaseIfIdle() {
+        guard releasePending, !menuOpen, !working, pendingAction == nil, releaseTask == nil else { return }
+        releasePending = false
         headphones.stopWatching()
     }
 
@@ -291,7 +320,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Runs one exchange with the headphones and shows the result.
     private func run(_ action: @escaping () async throws -> HeadphoneStatus) {
-        guard !working else { return }
+        guard !working else {
+            // Keep the latest choice and do it once the current exchange ends.
+            pendingAction = action
+            return
+        }
         working = true
         lastError = nil
         updateUI()
@@ -302,11 +335,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 lastError = error.localizedDescription
             }
             working = false
+            if let next = pendingAction {
+                pendingAction = nil
+                run(next)
+                return
+            }
             updateUI()
             if watchPending {
                 watchPending = false
                 if menuOpen { run { try await self.headphones.startWatching() } }
             }
+            releaseIfIdle()
         }
     }
 }
