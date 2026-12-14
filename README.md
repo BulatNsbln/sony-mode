@@ -40,6 +40,9 @@ battery level. The menu has:
 - Ambient Sound Level from 1 to 20, and Focus on Voice;
 - Quit ⌘Q.
 
+Picking a mode or a setting doesn't close the menu: the tick moves to the new
+choice, so you can switch several things in a row.
+
 The app is in English and Russian. It follows the macOS system language:
 Russian when Russian is first in System Settings → General → Language & Region,
 English otherwise. The language is picked at launch, so restart the app after
@@ -138,6 +141,7 @@ or by hand from the Actions tab (Release → Run workflow, with the tag name).
 - `Sources/Protocol.swift`: frames, checksum, commands (no macOS dependencies).
 - `Sources/Headphones.swift`: Bluetooth connection (IOBluetooth, RFCOMM).
 - `Sources/AppDelegate.swift`, `Sources/main.swift`: the menu bar menu.
+- `Sources/MenuRowView.swift`: menu rows that switch a setting without closing the menu.
 - `Sources/L10n.swift`: English or Russian text depending on the system language.
 - `Resources/*.lproj`: the Bluetooth permission prompt in both languages.
 - `Info.plist`, `build.sh`: building the .app without Xcode.

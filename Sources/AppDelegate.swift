@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
             item.representedObject = mode.rawValue
             item.image = symbolImage(Self.symbol(for: mode), mode.title)
+            MenuRowView.attach(to: item, reserveImage: true)
             modeItems[mode] = item
             menu.addItem(item)
         }
@@ -102,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
             item.tag = index
             item.image = symbolImage(entry.2, entry.0.title)
+            MenuRowView.attach(to: item, reserveImage: true)
             noiseItems[entry.0] = item
             menu.addItem(item)
         }
@@ -112,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = NSMenuItem(title: "\(level)", action: #selector(levelChosen(_:)), keyEquivalent: "")
             item.target = self
             item.tag = level
+            MenuRowView.attach(to: item, reserveImage: false)
             levelItems[level] = item
             levelMenu.addItem(item)
         }
@@ -120,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         voiceItem.action = #selector(voiceChosen)
         voiceItem.target = self
+        MenuRowView.attach(to: voiceItem, reserveImage: true)
         menu.addItem(voiceItem)
 
         menu.addItem(.separator())
@@ -210,6 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         voiceItem.state = (noise?.focusOnVoice == true) ? .on : .off
         voiceItem.isEnabled = !working
+
+        // Rows that keep the menu open draw from their items: redraw them.
+        let rows = Array(modeItems.values) + Array(noiseItems.values) + Array(levelItems.values) + [voiceItem]
+        for item in rows { (item.view as? MenuRowView)?.refresh() }
     }
 
     private func noiseText(_ n: NoiseState) -> String {
