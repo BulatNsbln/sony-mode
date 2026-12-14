@@ -3,6 +3,10 @@
 **For Sony WH-1000XM6 only.** It has not been tested with any other Sony
 headphones (XM5, XM4, the WF series and so on) and most likely won't work with them.
 
+<p align="center">
+  <img src="docs/screenshot.png" width="320" alt="Sony Mode menu in the macOS menu bar: battery, listening mode and noise control">
+</p>
+
 ## What it is
 
 The WH-1000XM6 have listening modes (Background Music, Cinema) and noise
