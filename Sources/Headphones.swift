@@ -1,0 +1,473 @@
+// Talks to the headphones over a Bluetooth RFCOMM channel (IOBluetooth).
+// Everything runs on the main thread: IOBluetooth delivers its callbacks on
+// the main run loop, and the class is @MainActor.
+
+import Foundation
+import IOBluetooth
+
+enum ListeningMode: String {
+    case standard, backgroundMusic, cinema
+
+    var title: String {
+        switch self {
+        case .standard: return "Стандарт"
+        case .backgroundMusic: return "Фоновая музыка"
+        case .cinema: return "Кино"
+        }
+    }
+}
+
+enum NoiseMode {
+    case noiseCancelling, ambient, off
+
+    var title: String {
+        switch self {
+        case .noiseCancelling: return "Шумоподавление"
+        case .ambient: return "Окружающий звук"
+        case .off: return "Выключено"
+        }
+    }
+}
+
+extension NoiseState {
+    var mode: NoiseMode { !enabled ? .off : (ambient ? .ambient : .noiseCancelling) }
+}
+
+/// Everything the menu shows, read in one go while the channel is open.
+struct HeadphoneStatus {
+    var listening: ListeningMode?
+    var battery: Int?
+    var charging = false
+    var noise: NoiseState?
+    var noiseCancellingSupported = true
+    var readAt = Date()
+}
+
+struct HeadphonesError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+@MainActor
+final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
+    /// Name of the headphones as shown in macOS Bluetooth settings.
+    /// Matching is by substring, so a renamed device still matches if it
+    /// keeps "1000XM6"; otherwise any connected device with Sony's service is used.
+    var preferredNameFragment = "1000XM6"
+
+    private(set) var deviceName: String?
+
+    private var channel: IOBluetoothRFCOMMChannel?
+    private var openContinuation: CheckedContinuation<Void, Error>?
+    private var rxBuffer: [UInt8] = []
+    private var inbox: [[UInt8]] = []
+    private var sendSequence: UInt8 = 0
+    private var ackWaiter: (id: Int, cont: CheckedContinuation<Void, Never>)?
+    private var ackArrived = false
+    private var replyWaiter: (id: Int, match: ([UInt8]) -> Bool, cont: CheckedContinuation<[UInt8]?, Never>)?
+    private var waiterCounter = 0
+    private var openAttempt = 0
+    private var busy = false
+
+    // Learned on connect.
+    private var bgmType: UInt8? = nil
+    private var cinemaSupported = true
+    private var bgmRoomSize: UInt8 = 0x00
+    private var batteryType: UInt8? = nil
+    private var noiseType: UInt8? = nil
+
+    var log: (String) -> Void = { NSLog("[SonyMode] %@", $0) }
+
+    /// Finds Sony's control service among the device's cached SDP records by
+    /// comparing the 128-bit UUIDs in each record's ServiceClassIDList (0x0001).
+    /// This avoids building an IOBluetoothSDPUUID ourselves: its byte-based
+    /// initializer clashes with NSData's in Swift.
+    private static func sonyRecord(on device: IOBluetoothDevice) -> IOBluetoothSDPServiceRecord? {
+        let records = (device.services as? [IOBluetoothSDPServiceRecord]) ?? []
+        for record in records {
+            guard let list = record.getAttributeDataElement(0x0001) else { continue }
+            let elements = (list.getArrayValue() as? [IOBluetoothSDPDataElement]) ?? [list]
+            for element in elements {
+                guard let uuid = element.getUUIDValue() else { continue }
+                if [UInt8](Data(referencing: uuid)) == MDR.serviceUUIDv2 { return record }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Public API
+
+    /// Reads listening mode, battery and noise control in one short session.
+    func readStatus() async throws -> HeadphoneStatus {
+        try await withSession { try await self.currentStatus() }
+    }
+
+    /// Changes noise control: reads the current setting, applies `change`
+    /// and writes it back, keeping the fields that `change` leaves alone.
+    func setNoise(_ change: @escaping (inout NoiseState) -> Void) async throws -> HeadphoneStatus {
+        try await withSession {
+            guard let type = self.noiseType else {
+                throw HeadphonesError("Наушники не сообщили, что поддерживают управление шумоподавлением.")
+            }
+            guard var noise = try await self.readNoise(type) else {
+                throw HeadphonesError("Наушники не ответили на запрос шумоподавления.")
+            }
+            change(&noise)
+            if type == 0x22 { noise.ambient = true }
+            guard let payload = MDR.setNoise(type, noise) else {
+                throw HeadphonesError("Неизвестный тип шумоподавления.")
+            }
+            try await self.send(payload)
+            try await Task.sleep(nanoseconds: 300_000_000)
+            return try await self.currentStatus()
+        }
+    }
+
+    /// Switches to `target` and returns what the headphones report afterwards.
+    func setMode(_ target: ListeningMode) async throws -> HeadphoneStatus {
+        try await withSession {
+            var bgmOn = false
+            var cinemaOn = false
+            if let t = self.bgmType { bgmOn = try await self.readOn(type: t) ?? false }
+            if self.cinemaSupported { cinemaOn = try await self.readOn(type: MDR.typeCinema) ?? false }
+
+            switch target {
+            case .standard:
+                if cinemaOn { try await self.send(MDR.setCinema(false)) }
+                if bgmOn, let t = self.bgmType {
+                    try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
+                }
+            case .cinema:
+                guard self.cinemaSupported else { throw HeadphonesError("Наушники не сообщили, что поддерживают режим «Кино».") }
+                if !cinemaOn {
+                    try await self.checkAvailable(type: MDR.typeCinema, name: "Кино")
+                    if bgmOn, let t = self.bgmType {
+                        try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
+                    }
+                    try await self.send(MDR.setCinema(true))
+                }
+            case .backgroundMusic:
+                guard let t = self.bgmType else { throw HeadphonesError("Наушники не сообщили, что поддерживают «Фоновую музыку».") }
+                if !bgmOn {
+                    try await self.checkAvailable(type: t, name: "Фоновая музыка")
+                    if cinemaOn { try await self.send(MDR.setCinema(false)) }
+                    try await self.send(MDR.setBGM(type: t, enabled: true, roomSize: self.bgmRoomSize))
+                }
+            }
+            // Give the headphones a moment, then read back what they report.
+            try await Task.sleep(nanoseconds: 300_000_000)
+            return try await self.currentStatus()
+        }
+    }
+
+    func disconnect() {
+        if let ch = channel {
+            _ = ch.setDelegate(nil)
+            _ = ch.close()
+        }
+        channel = nil
+        rxBuffer = []
+        inbox = []
+        log("channel closed")
+    }
+
+    // MARK: Session handling
+
+    /// Opens the channel, runs `body` and closes the channel straight away on
+    /// every path. The headphones serve one control app at a time, so holding
+    /// the channel would keep the phone's Sony app out.
+    private func withSession<T>(_ body: () async throws -> T) async throws -> T {
+        while busy { try await Task.sleep(nanoseconds: 50_000_000) }
+        busy = true
+        defer {
+            disconnect()
+            busy = false
+        }
+        try await open()
+        return try await body()
+    }
+
+    private func findDevice() throws -> IOBluetoothDevice {
+        let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+        let connected = paired.filter { $0.isConnected() }
+        if let d = connected.first(where: { ($0.name ?? "").contains(preferredNameFragment) }) { return d }
+        if let d = connected.first(where: { Self.sonyRecord(on: $0) != nil }) { return d }
+        if paired.contains(where: { ($0.name ?? "").contains(preferredNameFragment) }) {
+            throw HeadphonesError("Наушники сопряжены с маком, но сейчас не подключены к нему. Подключите их в меню Bluetooth.")
+        }
+        throw HeadphonesError("Не нашёл WH-1000XM6 среди устройств Bluetooth этого мака. Сначала подключите наушники к маку.")
+    }
+
+    private func open() async throws {
+        let device = try findDevice()
+        deviceName = device.name
+        log("using device \(device.name ?? "?") \(device.addressString ?? "")")
+
+        var record = Self.sonyRecord(on: device)
+        if record == nil {
+            // The service list may not be cached yet: ask the device and wait a bit.
+            log("service record missing, running SDP query")
+            _ = device.performSDPQuery(nil)
+            for _ in 0..<20 where record == nil {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                record = Self.sonyRecord(on: device)
+            }
+        }
+        guard let record else {
+            throw HeadphonesError("У наушников не нашлась служба управления Sony. Возможно, это другая модель или старая прошивка.")
+        }
+        var channelID: BluetoothRFCOMMChannelID = 0
+        guard record.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
+            throw HeadphonesError("Не удалось получить номер канала RFCOMM.")
+        }
+        log("RFCOMM channel id \(channelID)")
+
+        rxBuffer = []
+        inbox = []
+        sendSequence = 0
+        var newChannel: IOBluetoothRFCOMMChannel? = nil
+        openAttempt += 1
+        let attempt = openAttempt
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            self.openContinuation = cont
+            let result = device.openRFCOMMChannelAsync(&newChannel, withChannelID: channelID, delegate: self)
+            if result != kIOReturnSuccess {
+                self.openContinuation = nil
+                cont.resume(throwing: HeadphonesError(String(format: "Не удалось открыть канал Bluetooth (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз.", result)))
+                return
+            }
+            // Give up after 6 s, and close the channel if it opens later.
+            let pending = newChannel
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                guard let self, self.openAttempt == attempt, let c = self.openContinuation else { return }
+                self.openContinuation = nil
+                if let pending {
+                    _ = pending.setDelegate(nil)
+                    _ = pending.close()
+                }
+                self.log("open timed out")
+                c.resume(throwing: HeadphonesError("Наушники не ответили. Попробуйте ещё раз."))
+            }
+        }
+        if channel == nil { channel = newChannel }
+
+        // Handshake: protocol info, then the list of supported functions.
+        guard try await request(MDR.getProtocolInfo(), timeout: 3, match: { $0.first == MDR.Cmd.connectRetProtocolInfo.rawValue }) != nil else {
+            throw HeadphonesError("Наушники не ответили на приветствие. Попробуйте ещё раз.")
+        }
+        if let reply = try await request(MDR.getSupportFunction(), timeout: 3, match: { $0.first == MDR.Cmd.connectRetSupportFunction.rawValue }),
+           let funcs = MDR.parseSupportFunctions(reply) {
+            if funcs.contains(MDR.funcBGMWithErrorCode) { bgmType = MDR.typeBGMWithErrorCode }
+            else if funcs.contains(MDR.funcBGM) { bgmType = MDR.typeBGM }
+            else { bgmType = nil }
+            cinemaSupported = funcs.contains(MDR.funcCinema)
+            if funcs.contains(MDR.funcBattery) { batteryType = 0x00 }
+            else if funcs.contains(MDR.funcBatteryWithThreshold) { batteryType = 0x08 }
+            else { batteryType = nil }
+            if funcs.contains(MDR.funcNcAsmAdaptive) { noiseType = 0x19 }
+            else if funcs.contains(MDR.funcNcAsmDual) { noiseType = 0x17 }
+            else if funcs.contains(MDR.funcAmbientLevelOnly) { noiseType = 0x22 }
+            else { noiseType = nil }
+            log("functions: bgmType=\(String(describing: bgmType)) cinema=\(cinemaSupported) battery=\(String(describing: batteryType)) noise=\(String(describing: noiseType))")
+        } else {
+            // No list: fall back to what is known to work on WH-1000XM6.
+            bgmType = MDR.typeBGM
+            cinemaSupported = true
+            // Battery and noise layouts differ between models: don't guess.
+            batteryType = nil
+            noiseType = nil
+            log("no support-function reply, using defaults")
+        }
+    }
+
+    // MARK: Status helpers
+
+    private func currentStatus() async throws -> HeadphoneStatus {
+        var status = HeadphoneStatus()
+        status.listening = try await currentMode()
+        if let type = batteryType {
+            if let r = try await request(MDR.getBattery(type), timeout: 2, match: { MDR.isBatteryReply($0, type: type) }) {
+                status.battery = Int(min(r[2], 100))
+                status.charging = r[3] == 0x01
+            } else {
+                log("no battery reply")
+            }
+        }
+        if let type = noiseType {
+            status.noise = try await readNoise(type)
+            status.noiseCancellingSupported = type != 0x22
+        }
+        status.readAt = Date()
+        return status
+    }
+
+    private func readNoise(_ type: UInt8) async throws -> NoiseState? {
+        guard let r = try await request(MDR.getNoise(type), timeout: 2, match: { MDR.isNoiseReply($0, type: type) }) else {
+            log("no noise reply")
+            return nil
+        }
+        return MDR.parseNoise(r, type: type)
+    }
+
+    // MARK: Mode helpers
+
+    private func currentMode() async throws -> ListeningMode {
+        if cinemaSupported, try await readOn(type: MDR.typeCinema) == true { return .cinema }
+        if let t = bgmType, try await readOn(type: t) == true { return .backgroundMusic }
+        return .standard
+    }
+
+    private func readOn(type: UInt8) async throws -> Bool? {
+        guard let reply = try await request(MDR.getParam(type), timeout: 2, match: { MDR.isParamReply($0, type: type) }) else {
+            log("no reply for param 0x\(String(type, radix: 16))")
+            return nil
+        }
+        if (type == MDR.typeBGM || type == MDR.typeBGMWithErrorCode), reply.count >= 4 {
+            bgmRoomSize = reply[3]
+        }
+        return MDR.paramIsOn(reply)
+    }
+
+    /// Asks the headphones right before switching a mode on: switching on a
+    /// mode they report unavailable can make them restart.
+    private func checkAvailable(type: UInt8, name: String) async throws {
+        guard let reply = try await request(MDR.getStatus(type), timeout: 2, match: { MDR.isStatusReply($0, type: type) }) else {
+            log("no status reply for 0x\(String(type, radix: 16)), going ahead")
+            return
+        }
+        if MDR.statusIsAvailable(reply) == false {
+            throw HeadphonesError("Наушники сейчас не дают включить «\(name)». Так бывает во время звонка, с LE Audio или с голосовым управлением.")
+        }
+    }
+
+    // MARK: Low-level I/O
+
+    /// Sends a T1 command and waits for its ACK (up to 1 s).
+    private func send(_ payload: [UInt8]) async throws {
+        guard let ch = channel else { throw HeadphonesError("Канал Bluetooth закрыт.") }
+        var frame = MDR.encode(type: .command1, sequence: sendSequence, payload: payload)
+        sendSequence = 1 - sendSequence
+        waiterCounter += 1
+        let id = waiterCounter
+        ackArrived = false
+        let result = frame.withUnsafeMutableBytes { buf in
+            ch.writeSync(buf.baseAddress, length: UInt16(buf.count))
+        }
+        guard result == kIOReturnSuccess else {
+            throw HeadphonesError(String(format: "Ошибка отправки по Bluetooth (код 0x%08x).", result))
+        }
+        if ackArrived { return }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            self.ackWaiter = (id, cont)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, let w = self.ackWaiter, w.id == id else { return }
+                self.ackWaiter = nil
+                self.log("no ACK for \(payload.map { String(format: "%02X", $0) }.joined(separator: " "))")
+                w.cont.resume()
+            }
+        }
+    }
+
+    /// Sends a command and waits for a reply matching `match`. Returns nil on timeout.
+    private func request(_ payload: [UInt8], timeout: Double, match: @escaping ([UInt8]) -> Bool) async throws -> [UInt8]? {
+        inbox.removeAll()
+        try await send(payload)
+        if let i = inbox.firstIndex(where: match) { return inbox.remove(at: i) }
+        waiterCounter += 1
+        let id = waiterCounter
+        return await withCheckedContinuation { (cont: CheckedContinuation<[UInt8]?, Never>) in
+            self.replyWaiter = (id, match, cont)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                guard let self, let w = self.replyWaiter, w.id == id else { return }
+                self.replyWaiter = nil
+                w.cont.resume(returning: nil)
+            }
+        }
+    }
+
+    private func handleIncoming(_ bytes: [UInt8]) {
+        rxBuffer += bytes
+        for frame in MDR.extractFrames(from: &rxBuffer) {
+            guard let msg = MDR.decode(frame: frame) else {
+                log("bad frame: \(frame.map { String(format: "%02X", $0) }.joined(separator: " "))")
+                continue
+            }
+            if msg.type == MDR.DataType.ack.rawValue {
+                ackArrived = true
+                if let w = ackWaiter {
+                    ackWaiter = nil
+                    w.cont.resume()
+                }
+                continue
+            }
+            // Every command from the headphones must be acknowledged.
+            if msg.type == MDR.DataType.command1.rawValue || msg.type == MDR.DataType.command2.rawValue {
+                var ack = MDR.encode(type: .ack, sequence: 1 - msg.sequence, payload: [])
+                if let ch = channel {
+                    _ = ack.withUnsafeMutableBytes { buf in ch.writeSync(buf.baseAddress, length: UInt16(buf.count)) }
+                }
+            }
+            guard msg.type == MDR.DataType.command1.rawValue else { continue }
+            if let w = replyWaiter, w.match(msg.payload) {
+                replyWaiter = nil
+                w.cont.resume(returning: msg.payload)
+            } else {
+                inbox.append(msg.payload)
+                if inbox.count > 64 { inbox.removeFirst(inbox.count - 64) }
+            }
+        }
+    }
+
+    // MARK: IOBluetoothRFCOMMChannelDelegate (called on the main run loop)
+
+    @objc(rfcommChannelOpenComplete:status:)
+    nonisolated func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
+        MainActor.assumeIsolated {
+            guard let cont = openContinuation else {
+                // Opened after we gave up: release it at once.
+                if error == kIOReturnSuccess, rfcommChannel !== channel {
+                    _ = rfcommChannel.setDelegate(nil)
+                    _ = rfcommChannel.close()
+                }
+                return
+            }
+            openContinuation = nil
+            if error == kIOReturnSuccess {
+                channel = rfcommChannel
+                log("channel open, MTU \(rfcommChannel.getMTU())")
+                cont.resume()
+            } else {
+                cont.resume(throwing: HeadphonesError(String(format: "Наушники не открыли канал управления (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз.", error)))
+            }
+        }
+    }
+
+    @objc(rfcommChannelData:data:length:)
+    nonisolated func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
+        guard let dataPointer, dataLength > 0 else { return }
+        let bytes = Array(UnsafeRawBufferPointer(start: dataPointer, count: dataLength))
+        MainActor.assumeIsolated {
+            handleIncoming(bytes)
+        }
+    }
+
+    @objc(rfcommChannelClosed:)
+    nonisolated func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
+        MainActor.assumeIsolated {
+            if rfcommChannel === channel {
+                channel = nil
+                log("channel closed by headphones")
+            }
+            if let cont = openContinuation {
+                openContinuation = nil
+                cont.resume(throwing: HeadphonesError("Наушники закрыли канал управления."))
+            }
+            if let w = ackWaiter { ackWaiter = nil; w.cont.resume() }
+            if let w = replyWaiter { replyWaiter = nil; w.cont.resume(returning: nil) }
+        }
+    }
+}
