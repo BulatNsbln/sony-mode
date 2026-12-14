@@ -23,7 +23,7 @@ Prefer to build it yourself? See [Build from source](#build-from-source).
 
 ## What it is
 
-The WH-1000XM6 have listening modes (Background Music, Cinema) and noise
+The WH-1000XM6 have listening modes (Cinema, Background Music) and noise
 cancelling settings, but Sony only lets you change them from the Sound Connect
 app on your phone. There is no official app for the Mac.
 
@@ -35,8 +35,8 @@ battery level. The menu has:
 
 - battery level and connection status (the values are read when you open the
   menu and update live while it stays open);
-- listening mode: Standard ⌘1, Background Music ⌘2, Cinema ⌘3;
-- noise control: Noise Cancelling ⌘4, Ambient Sound ⌘5, Off ⌘6;
+- listening mode: Standard ⌘1, Cinema ⌘2, Background Music ⌘3;
+- noise control: Noise Cancelling ⌘4, Off ⌘5, Ambient Sound ⌘6;
 - Ambient Sound Level from 1 to 20, and Focus on Voice;
 - Quit ⌘Q.
 

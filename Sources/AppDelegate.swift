@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(header(tr("Listening Mode", "Режим прослушивания")))
-        let modes: [(ListeningMode, String)] = [(.standard, "1"), (.backgroundMusic, "2"), (.cinema, "3")]
+        let modes: [(ListeningMode, String)] = [(.standard, "1"), (.cinema, "2"), (.backgroundMusic, "3")]
         for (mode, key) in modes {
             let item = NSMenuItem(title: mode.title, action: #selector(modeChosen(_:)), keyEquivalent: key)
             item.target = self
@@ -81,13 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(header(tr("Noise Control", "Шумоподавление")))
         let noises: [(NoiseMode, String, String)] = [
             (.noiseCancelling, "4", "person.wave.2"),
-            (.ambient, "5", "ear"),
-            (.off, "6", "speaker.wave.2"),
+            (.off, "5", "speaker.wave.2"),
+            (.ambient, "6", "ear"),
         ]
         for (index, entry) in noises.enumerated() {
             let item = NSMenuItem(title: entry.0.title, action: #selector(noiseChosen(_:)), keyEquivalent: entry.1)
             item.target = self
             item.tag = index
+            item.representedObject = entry.0
             item.image = symbolImage(entry.2, entry.0.title)
             noiseItems[entry.0] = item
             menu.addItem(item)
@@ -214,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func noiseChosen(_ sender: NSMenuItem) {
-        let mode: NoiseMode = [NoiseMode.noiseCancelling, .ambient, .off][sender.tag]
+        guard let mode = sender.representedObject as? NoiseMode else { return }
         run {
             try await self.headphones.setNoise { n in
                 switch mode {
