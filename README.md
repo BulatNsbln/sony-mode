@@ -4,7 +4,7 @@
 headphones (XM5, XM4, the WF series and so on) and most likely won't work with them.
 
 <p align="center">
-  <img src="docs/screenshot.png" width="352" alt="Sony Mode menu in the macOS menu bar: battery, listening mode and noise control">
+  <img src="docs/screenshot.png" width="332" alt="Sony Mode menu in the macOS menu bar: battery, listening mode and noise control">
 </p>
 
 ## Download
