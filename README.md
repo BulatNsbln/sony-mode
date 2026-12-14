@@ -15,11 +15,11 @@ Bluetooth straight from your Mac, without picking up your phone.
 The menu bar icon shows the current listening mode (note, cup, film) and the
 battery level. The menu has:
 
-- battery level and the time the values were read;
+- battery level and the time the values were read (they refresh each time you
+  open the menu);
 - listening mode: Standard ⌘1, Background Music ⌘2, Cinema ⌘3;
 - noise control: Noise Cancelling ⌘4, Ambient Sound ⌘5, Off ⌘6;
 - Ambient Sound Level from 1 to 20, and Focus on Voice;
-- Refresh ⌘R: read everything again;
 - Quit ⌘Q.
 
 The app is in English and Russian. It follows the macOS system language:
@@ -38,13 +38,16 @@ when you switch something from the Mac, Sound Connect on the phone loses its
 connection. To get it back, reopen Sound Connect or tap reconnect in it. Audio
 keeps playing on both devices.
 
-The app opens the channel only when you click something and closes it right
-after the command. It never talks to the headphones on its own, not on launch
-and not when they connect. So the menu shows the values from the last read:
-click Refresh to get the current battery or mode. Each click (mode change,
-noise control or Refresh) holds the channel for a second or two and also
-disconnects Sound Connect on the phone. After every change the app reads
-everything again, so there's no need to click Refresh separately.
+The app opens the channel only when you open its menu or pick something in it,
+and closes it right after. When you click the menu bar icon, the menu opens at
+once with the last known values and an "Updating…" line, and within a couple
+of seconds the current mode, noise control and battery fill in. If you open the
+menu again within 10 seconds of the last read, it doesn't read again. After
+every change the app reads everything again too.
+
+Each read or change holds the channel for a second or two, and that is the
+moment Sound Connect on the phone loses its connection. The app never talks to
+the headphones in the background: not on launch and not when they connect.
 
 ## Requirements
 

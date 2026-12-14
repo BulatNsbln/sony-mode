@@ -1,20 +1,21 @@
 // Menu bar UI: an icon (with the battery level) in the menu bar; its menu has
 // the listening modes, noise control and the ambient sound level.
 //
-// The app never talks to the headphones on its own. Every read or change
-// opens the control channel for a moment, and while it is open the phone's
-// Sony app loses its connection. So values in the menu are the last ones read,
-// with the time they were read; "Refresh" reads them again.
+// Every read or change opens the control channel for a moment, and while it
+// is open the phone's Sony app loses its connection. So the app talks to the
+// headphones only when you open its menu (one read, then the channel closes
+// at once) or pick something in it. Opening the menu again within 10 seconds
+// of the last exchange doesn't read again.
 
 import AppKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let headphones = Headphones()
     private var statusItem: NSStatusItem!
 
     private let infoLine = NSMenuItem(title: "WH-1000XM6", action: nil, keyEquivalent: "")
-    private let timeLine = NSMenuItem(title: tr("Not read yet: click Refresh", "Ещё не прочитано: нажмите «Обновить»"), action: nil, keyEquivalent: "")
+    private let timeLine = NSMenuItem(title: tr("Not read yet", "Ещё не прочитано"), action: nil, keyEquivalent: "")
     private var modeItems: [ListeningMode: NSMenuItem] = [:]
     private var noiseItems: [NoiseMode: NSMenuItem] = [:]
     private let levelItem = NSMenuItem(title: tr("Ambient Sound Level", "Уровень окружающего звука"), action: nil, keyEquivalent: "")
@@ -24,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: HeadphoneStatus?
     private var lastError: String?
     private var working = false
+    /// When the last exchange with the headphones ended (for the 10 s pause).
+    private var lastExchange: Date?
+    private let rereadPause: TimeInterval = 10
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -36,9 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
-        statusItem.menu = buildMenu()
+        let menu = buildMenu()
+        menu.delegate = self
+        statusItem.menu = menu
         updateUI()
-        // No automatic reads: see the note at the top of this file.
+        // No reads on launch: the first read happens when the menu opens.
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -100,9 +106,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(voiceItem)
 
         menu.addItem(.separator())
-        let refreshItem = NSMenuItem(title: tr("Refresh", "Обновить"), action: #selector(refreshChosen), keyEquivalent: "r")
-        refreshItem.target = self
-        menu.addItem(refreshItem)
         let quitItem = NSMenuItem(title: tr("Quit", "Выход"), action: #selector(quitChosen), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -159,11 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             infoLine.title = headphones.deviceName ?? "WH-1000XM6"
         }
         if working {
-            timeLine.title = tr("Talking to the headphones…", "Связываюсь с наушниками…")
+            timeLine.title = tr("Updating…", "Обновляю…")
         } else if let status {
             timeLine.title = tr("Read at \(timeFormatter.string(from: status.readAt))", "Прочитано в \(timeFormatter.string(from: status.readAt))")
         } else {
-            timeLine.title = tr("Not read yet: click Refresh", "Ещё не прочитано: нажмите «Обновить»")
+            timeLine.title = tr("Not read yet", "Ещё не прочитано")
         }
 
         // Listening mode.
@@ -236,7 +239,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func refreshChosen() {
+    // MARK: NSMenuDelegate
+
+    /// Reads everything once when the menu opens. The items update while the
+    /// menu stays open, and the channel closes as soon as the read is done.
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusItem.menu, !working else { return }
+        if let lastExchange, Date().timeIntervalSince(lastExchange) < rereadPause { return }
         run { try await self.headphones.readStatus() }
     }
 
@@ -257,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 lastError = error.localizedDescription
             }
             working = false
+            lastExchange = Date()
             updateUI()
         }
     }
