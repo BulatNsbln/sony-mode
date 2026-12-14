@@ -37,7 +37,8 @@ battery level. The menu has:
   menu and update live while it stays open);
 - listening mode: Standard ⌘1, Cinema ⌘2, Background Music ⌘3;
 - noise control: Noise Cancelling ⌘4, Off ⌘5, Ambient Sound ⌘6;
-- Ambient Sound Level from 1 to 20, and Focus on Voice;
+- Focus on Voice (it switches to Ambient Sound if needed) and Ambient Sound
+  Level from 1 to 20;
 - Quit ⌘Q.
 
 Picking a mode or a setting doesn't close the menu: the tick moves to the new

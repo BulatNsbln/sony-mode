@@ -122,7 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         levelItem.image = symbolImage("slider.horizontal.3", levelItem.title)
         // Drawn as a row too, so its title lines up with the rows above.
         MenuRowView.attach(to: levelItem, reserveImage: true)
-        menu.addItem(levelItem)
 
         voiceItem.image = symbolImage("waveform.and.person.filled", voiceItem.title)
             ?? symbolImage("person.bubble", voiceItem.title)
@@ -130,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         voiceItem.target = self
         MenuRowView.attach(to: voiceItem, reserveImage: true)
         menu.addItem(voiceItem)
+        menu.addItem(levelItem)
 
         menu.addItem(.separator())
         let quitItem = NSMenuItem(title: tr("Quit", "Выход"), action: #selector(quitChosen), keyEquivalent: "q")
@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = (level == currentLevel) ? .on : .off
             item.isEnabled = !working
         }
-        voiceItem.state = (noise?.focusOnVoice == true) ? .on : .off
+        voiceItem.state = (noise?.mode == .ambient && noise?.focusOnVoice == true) ? .on : .off
         voiceItem.isEnabled = !working
 
         // Rows that keep the menu open draw from their items: redraw them.
@@ -267,7 +267,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func voiceChosen() {
         run {
             try await self.headphones.setNoise { n in
-                n.focusOnVoice.toggle()
+                // Focus on Voice only works in Ambient Sound: from Noise
+                // Cancelling or Off, switch to Ambient Sound with it on.
+                if n.enabled && n.ambient {
+                    n.focusOnVoice.toggle()
+                } else {
+                    n.enabled = true
+                    n.ambient = true
+                    n.focusOnVoice = true
+                }
             }
         }
     }

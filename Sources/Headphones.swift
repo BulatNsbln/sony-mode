@@ -394,7 +394,9 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
         for _ in 0..<10 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard let n = try await readNoise(type) else { continue }
-            if n.enabled == target.enabled && (!target.enabled || n.ambient == target.ambient) { return true }
+            if n.enabled == target.enabled
+                && (!target.enabled || n.ambient == target.ambient)
+                && (!(target.enabled && target.ambient) || n.focusOnVoice == target.focusOnVoice) { return true }
         }
         return false
     }
