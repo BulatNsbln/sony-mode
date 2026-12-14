@@ -128,6 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         voiceItem.action = #selector(voiceChosen)
         voiceItem.target = self
         MenuRowView.attach(to: voiceItem, reserveImage: true)
+        // Settings of Ambient Sound get their own group under a header, so they
+        // don't read as more noise control modes. Indenting them instead goes
+        // against Apple's menu guidelines.
+        menu.addItem(.separator())
+        menu.addItem(header(tr("Ambient Sound Settings", "Настройки окружающего звука")))
         menu.addItem(voiceItem)
         menu.addItem(levelItem)
 
@@ -212,13 +217,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let currentLevel = noise.map { Int($0.level) }
         levelItem.title = currentLevel.map { tr("Ambient Sound Level: \($0)", "Уровень окружающего звука: \($0)") } ?? tr("Ambient Sound Level", "Уровень окружающего звука")
-        levelItem.isEnabled = !working
+        // Focus on Voice and the level are settings of Ambient Sound:
+        // greyed out in the other modes, as in Sony's app.
+        let ambientOn = noise?.mode == .ambient
+        levelItem.isEnabled = !working && ambientOn
         for (level, item) in levelItems {
             item.state = (level == currentLevel) ? .on : .off
             item.isEnabled = !working
         }
         voiceItem.state = (noise?.mode == .ambient && noise?.focusOnVoice == true) ? .on : .off
-        voiceItem.isEnabled = !working
+        voiceItem.isEnabled = !working && ambientOn
 
         // Rows that keep the menu open draw from their items: redraw them.
         let rows = Array(modeItems.values) + Array(noiseItems.values) + Array(levelItems.values) + [voiceItem, levelItem]
@@ -267,15 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func voiceChosen() {
         run {
             try await self.headphones.setNoise { n in
-                // Focus on Voice only works in Ambient Sound: from Noise
-                // Cancelling or Off, switch to Ambient Sound with it on.
-                if n.enabled && n.ambient {
-                    n.focusOnVoice.toggle()
-                } else {
-                    n.enabled = true
-                    n.ambient = true
-                    n.focusOnVoice = true
-                }
+                n.focusOnVoice.toggle()
             }
         }
     }
