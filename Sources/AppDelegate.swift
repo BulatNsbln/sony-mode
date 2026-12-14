@@ -4,7 +4,7 @@
 // The app never talks to the headphones on its own. Every read or change
 // opens the control channel for a moment, and while it is open the phone's
 // Sony app loses its connection. So values in the menu are the last ones read,
-// with the time they were read; "Обновить" reads them again.
+// with the time they were read; "Refresh" reads them again.
 
 import AppKit
 
@@ -14,12 +14,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
 
     private let infoLine = NSMenuItem(title: "WH-1000XM6", action: nil, keyEquivalent: "")
-    private let timeLine = NSMenuItem(title: "Ещё не прочитано: нажмите «Обновить»", action: nil, keyEquivalent: "")
+    private let timeLine = NSMenuItem(title: tr("Not read yet: click Refresh", "Ещё не прочитано: нажмите «Обновить»"), action: nil, keyEquivalent: "")
     private var modeItems: [ListeningMode: NSMenuItem] = [:]
     private var noiseItems: [NoiseMode: NSMenuItem] = [:]
-    private let levelItem = NSMenuItem(title: "Уровень окружающего звука", action: nil, keyEquivalent: "")
+    private let levelItem = NSMenuItem(title: tr("Ambient Sound Level", "Уровень окружающего звука"), action: nil, keyEquivalent: "")
     private var levelItems: [Int: NSMenuItem] = [:]
-    private let voiceItem = NSMenuItem(title: "Акцент на голосе", action: nil, keyEquivalent: "")
+    private let voiceItem = NSMenuItem(title: tr("Focus on Voice", "Акцент на голосе"), action: nil, keyEquivalent: "")
 
     private var status: HeadphoneStatus?
     private var lastError: String?
@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
+        f.locale = Locale(identifier: L10n.isRussian ? "ru_RU" : "en_US")
         f.timeStyle = .short
         f.dateStyle = .none
         return f
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(timeLine)
 
         menu.addItem(.separator())
-        menu.addItem(header("Режим прослушивания"))
+        menu.addItem(header(tr("Listening Mode", "Режим прослушивания")))
         let modes: [(ListeningMode, String)] = [(.standard, "1"), (.backgroundMusic, "2"), (.cinema, "3")]
         for (mode, key) in modes {
             let item = NSMenuItem(title: mode.title, action: #selector(modeChosen(_:)), keyEquivalent: key)
@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         menu.addItem(.separator())
-        menu.addItem(header("Шумоподавление"))
+        menu.addItem(header(tr("Noise Control", "Шумоподавление")))
         let noises: [(NoiseMode, String, String)] = [
             (.noiseCancelling, "4", "person.wave.2"),
             (.ambient, "5", "ear"),
@@ -100,10 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(voiceItem)
 
         menu.addItem(.separator())
-        let refreshItem = NSMenuItem(title: "Обновить", action: #selector(refreshChosen), keyEquivalent: "r")
+        let refreshItem = NSMenuItem(title: tr("Refresh", "Обновить"), action: #selector(refreshChosen), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
-        let quitItem = NSMenuItem(title: "Выход", action: #selector(quitChosen), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: tr("Quit", "Выход"), action: #selector(quitChosen), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         return menu
@@ -137,12 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateUI() {
         let mode = status?.listening
         statusItem.button?.image = working
-            ? symbolImage("ellipsis", "Подождите")
-            : symbolImage(Self.symbol(for: mode), mode?.title ?? "Наушники")
+            ? symbolImage("ellipsis", tr("Please wait", "Подождите"))
+            : symbolImage(Self.symbol(for: mode), mode?.title ?? tr("Headphones", "Наушники"))
         statusItem.button?.title = status?.battery.map { " \($0)%" } ?? ""
 
         var tip = ["WH-1000XM6"]
-        if let mode { tip.append("Режим: \(mode.title)") }
+        if let mode { tip.append(tr("Mode: \(mode.title)", "Режим: \(mode.title)")) }
         if let noise = status?.noise { tip.append(noiseText(noise)) }
         statusItem.button?.toolTip = tip.joined(separator: "\n")
 
@@ -152,18 +152,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if let status {
             var parts = [headphones.deviceName ?? "WH-1000XM6"]
             if let battery = status.battery {
-                parts.append("заряд \(battery)%" + (status.charging ? ", заряжается" : ""))
+                parts.append(tr("battery \(battery)%", "заряд \(battery)%") + (status.charging ? tr(", charging", ", заряжается") : ""))
             }
             infoLine.title = parts.joined(separator: " · ")
         } else {
             infoLine.title = headphones.deviceName ?? "WH-1000XM6"
         }
         if working {
-            timeLine.title = "Связываюсь с наушниками…"
+            timeLine.title = tr("Talking to the headphones…", "Связываюсь с наушниками…")
         } else if let status {
-            timeLine.title = "Прочитано в \(timeFormatter.string(from: status.readAt))"
+            timeLine.title = tr("Read at \(timeFormatter.string(from: status.readAt))", "Прочитано в \(timeFormatter.string(from: status.readAt))")
         } else {
-            timeLine.title = "Ещё не прочитано: нажмите «Обновить»"
+            timeLine.title = tr("Not read yet: click Refresh", "Ещё не прочитано: нажмите «Обновить»")
         }
 
         // Listening mode.
@@ -180,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.isEnabled = !working && (m != .noiseCancelling || ncSupported)
         }
         let currentLevel = noise.map { Int($0.level) }
-        levelItem.title = currentLevel.map { "Уровень окружающего звука: \($0)" } ?? "Уровень окружающего звука"
+        levelItem.title = currentLevel.map { tr("Ambient Sound Level: \($0)", "Уровень окружающего звука: \($0)") } ?? tr("Ambient Sound Level", "Уровень окружающего звука")
         levelItem.isEnabled = !working
         for (level, item) in levelItems {
             item.state = (level == currentLevel) ? .on : .off
@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func noiseText(_ n: NoiseState) -> String {
         switch n.mode {
-        case .ambient: return "Окружающий звук, уровень \(n.level)" + (n.focusOnVoice ? ", акцент на голосе" : "")
+        case .ambient: return tr("Ambient Sound, level \(n.level)", "Окружающий звук, уровень \(n.level)") + (n.focusOnVoice ? tr(", focus on voice", ", акцент на голосе") : "")
         case .noiseCancelling, .off: return n.mode.title
         }
     }

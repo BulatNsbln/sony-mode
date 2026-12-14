@@ -18,10 +18,14 @@ battery level. The menu has:
 - battery level and the time the values were read;
 - listening mode: Standard ⌘1, Background Music ⌘2, Cinema ⌘3;
 - noise control: Noise Cancelling ⌘4, Ambient Sound ⌘5, Off ⌘6;
-- ambient sound level from 1 to 20, and Focus on Voice;
-- Refresh ⌘R: read everything again.
+- Ambient Sound Level from 1 to 20, and Focus on Voice;
+- Refresh ⌘R: read everything again;
+- Quit ⌘Q.
 
-The app's menu and messages are in Russian.
+The app is in English and Russian. It follows the macOS system language:
+Russian when Russian is first in System Settings → General → Language & Region,
+English otherwise. The language is picked at launch, so restart the app after
+changing it.
 
 This is an unofficial project and is not affiliated with Sony.
 
@@ -69,13 +73,12 @@ To start the app at login: System Settings → General → Login Items → "+" �
 
 ## Troubleshooting
 
-- "Не нашёл WH-1000XM6" (WH-1000XM6 not found): the headphones aren't connected
-  to the Mac. Connect them from the Bluetooth menu.
-- "Не удалось открыть канал" or "Наушники не ответили" (couldn't open the channel,
-  headphones didn't respond): close Sound Connect on your phone and try again.
-- "Наушники сейчас не дают включить…" (the headphones won't allow it right now):
-  listening modes are not available during a call, over LE Audio, and sometimes
-  with the voice assistant on.
+- "WH-1000XM6 not found" or "paired with this Mac but not connected": the
+  headphones aren't connected to the Mac. Connect them from the Bluetooth menu.
+- "Couldn't open the Bluetooth channel" or "The headphones didn't respond": close
+  Sound Connect on your phone and try again.
+- "The headphones won't turn on … right now": listening modes are not available
+  during a call, over LE Audio, and sometimes with the voice assistant on.
 - No battery or noise control items: the headphones didn't report support for
   them. Check the log (see below).
 - Detailed log: open Console and search for `SonyMode`. Lines with `[SonyMode]`
@@ -107,6 +110,8 @@ No code was copied from them, only the message formats:
 - `Sources/Protocol.swift`: frames, checksum, commands (no macOS dependencies).
 - `Sources/Headphones.swift`: Bluetooth connection (IOBluetooth, RFCOMM).
 - `Sources/AppDelegate.swift`, `Sources/main.swift`: the menu bar menu.
+- `Sources/L10n.swift`: English or Russian text depending on the system language.
+- `Resources/*.lproj`: the Bluetooth permission prompt in both languages.
 - `Info.plist`, `build.sh`: building the .app without Xcode.
 
 ## License

@@ -1,0 +1,2 @@
+/* Bluetooth permission prompt */
+"NSBluetoothAlwaysUsageDescription" = "Needed to switch the listening mode on your Sony WH-1000XM6 headphones.";

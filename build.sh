@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 if ! xcrun --find swiftc >/dev/null 2>&1; then
-    echo "Нет компилятора Swift. Установите Command Line Tools: xcode-select --install" >&2
+    echo "Swift compiler not found. Install Command Line Tools: xcode-select --install" >&2
     exit 1
 fi
 
@@ -25,13 +25,15 @@ lipo -create build/SonyMode-arm64 build/SonyMode-x86_64 -output "$APP/Contents/M
 rm build/SonyMode-arm64 build/SonyMode-x86_64
 
 cp Info.plist "$APP/Contents/Info.plist"
+mkdir -p "$APP/Contents/Resources"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
-echo "Готово: $(pwd)/$APP"
+echo "Done: $(pwd)/$APP"
 
 if [[ "${1:-}" == "install" ]]; then
     pkill -x SonyMode 2>/dev/null || true
     rm -rf /Applications/SonyMode.app
     cp -R "$APP" /Applications/
     open /Applications/SonyMode.app
-    echo "Установлено в /Applications и запущено."
+    echo "Installed to /Applications and launched."
 fi

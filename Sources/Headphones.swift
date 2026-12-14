@@ -10,9 +10,9 @@ enum ListeningMode: String {
 
     var title: String {
         switch self {
-        case .standard: return "Стандарт"
-        case .backgroundMusic: return "Фоновая музыка"
-        case .cinema: return "Кино"
+        case .standard: return tr("Standard", "Стандарт")
+        case .backgroundMusic: return tr("Background Music", "Фоновая музыка")
+        case .cinema: return tr("Cinema", "Кино")
         }
     }
 }
@@ -22,9 +22,9 @@ enum NoiseMode {
 
     var title: String {
         switch self {
-        case .noiseCancelling: return "Шумоподавление"
-        case .ambient: return "Окружающий звук"
-        case .off: return "Выключено"
+        case .noiseCancelling: return tr("Noise Cancelling", "Шумоподавление")
+        case .ambient: return tr("Ambient Sound", "Окружающий звук")
+        case .off: return tr("Off", "Выключено")
         }
     }
 }
@@ -108,15 +108,15 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func setNoise(_ change: @escaping (inout NoiseState) -> Void) async throws -> HeadphoneStatus {
         try await withSession {
             guard let type = self.noiseType else {
-                throw HeadphonesError("Наушники не сообщили, что поддерживают управление шумоподавлением.")
+                throw HeadphonesError(tr("The headphones didn't report support for noise control.", "Наушники не сообщили, что поддерживают управление шумоподавлением."))
             }
             guard var noise = try await self.readNoise(type) else {
-                throw HeadphonesError("Наушники не ответили на запрос шумоподавления.")
+                throw HeadphonesError(tr("The headphones didn't answer the noise control request.", "Наушники не ответили на запрос шумоподавления."))
             }
             change(&noise)
             if type == 0x22 { noise.ambient = true }
             guard let payload = MDR.setNoise(type, noise) else {
-                throw HeadphonesError("Неизвестный тип шумоподавления.")
+                throw HeadphonesError(tr("Unknown noise control type.", "Неизвестный тип шумоподавления."))
             }
             try await self.send(payload)
             try await Task.sleep(nanoseconds: 300_000_000)
@@ -139,18 +139,18 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
                     try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
                 }
             case .cinema:
-                guard self.cinemaSupported else { throw HeadphonesError("Наушники не сообщили, что поддерживают режим «Кино».") }
+                guard self.cinemaSupported else { throw HeadphonesError(tr("The headphones didn't report support for Cinema mode.", "Наушники не сообщили, что поддерживают режим «Кино».")) }
                 if !cinemaOn {
-                    try await self.checkAvailable(type: MDR.typeCinema, name: "Кино")
+                    try await self.checkAvailable(type: MDR.typeCinema, name: tr("Cinema", "Кино"))
                     if bgmOn, let t = self.bgmType {
                         try await self.send(MDR.setBGM(type: t, enabled: false, roomSize: self.bgmRoomSize))
                     }
                     try await self.send(MDR.setCinema(true))
                 }
             case .backgroundMusic:
-                guard let t = self.bgmType else { throw HeadphonesError("Наушники не сообщили, что поддерживают «Фоновую музыку».") }
+                guard let t = self.bgmType else { throw HeadphonesError(tr("The headphones didn't report support for Background Music.", "Наушники не сообщили, что поддерживают «Фоновую музыку».")) }
                 if !bgmOn {
-                    try await self.checkAvailable(type: t, name: "Фоновая музыка")
+                    try await self.checkAvailable(type: t, name: tr("Background Music", "Фоновая музыка"))
                     if cinemaOn { try await self.send(MDR.setCinema(false)) }
                     try await self.send(MDR.setBGM(type: t, enabled: true, roomSize: self.bgmRoomSize))
                 }
@@ -194,9 +194,9 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
         if let d = connected.first(where: { ($0.name ?? "").contains(preferredNameFragment) }) { return d }
         if let d = connected.first(where: { Self.sonyRecord(on: $0) != nil }) { return d }
         if paired.contains(where: { ($0.name ?? "").contains(preferredNameFragment) }) {
-            throw HeadphonesError("Наушники сопряжены с маком, но сейчас не подключены к нему. Подключите их в меню Bluetooth.")
+            throw HeadphonesError(tr("The headphones are paired with this Mac but not connected. Connect them from the Bluetooth menu.", "Наушники сопряжены с маком, но сейчас не подключены к нему. Подключите их в меню Bluetooth."))
         }
-        throw HeadphonesError("Не нашёл WH-1000XM6 среди устройств Bluetooth этого мака. Сначала подключите наушники к маку.")
+        throw HeadphonesError(tr("WH-1000XM6 not found among this Mac's Bluetooth devices. Connect the headphones to the Mac first.", "Не нашёл WH-1000XM6 среди устройств Bluetooth этого мака. Сначала подключите наушники к маку."))
     }
 
     private func open() async throws {
@@ -215,11 +215,11 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             }
         }
         guard let record else {
-            throw HeadphonesError("У наушников не нашлась служба управления Sony. Возможно, это другая модель или старая прошивка.")
+            throw HeadphonesError(tr("The headphones have no Sony control service. They may be a different model or have old firmware.", "У наушников не нашлась служба управления Sony. Возможно, это другая модель или старая прошивка."))
         }
         var channelID: BluetoothRFCOMMChannelID = 0
         guard record.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
-            throw HeadphonesError("Не удалось получить номер канала RFCOMM.")
+            throw HeadphonesError(tr("Couldn't get the RFCOMM channel number.", "Не удалось получить номер канала RFCOMM."))
         }
         log("RFCOMM channel id \(channelID)")
 
@@ -234,7 +234,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             let result = device.openRFCOMMChannelAsync(&newChannel, withChannelID: channelID, delegate: self)
             if result != kIOReturnSuccess {
                 self.openContinuation = nil
-                cont.resume(throwing: HeadphonesError(String(format: "Не удалось открыть канал Bluetooth (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз.", result)))
+                cont.resume(throwing: HeadphonesError(String(format: tr("Couldn't open the Bluetooth channel (code 0x%08x). If the Sony app is open on your phone, close it and try again.", "Не удалось открыть канал Bluetooth (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз."), result)))
                 return
             }
             // Give up after 6 s, and close the channel if it opens later.
@@ -248,14 +248,14 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
                     _ = pending.close()
                 }
                 self.log("open timed out")
-                c.resume(throwing: HeadphonesError("Наушники не ответили. Попробуйте ещё раз."))
+                c.resume(throwing: HeadphonesError(tr("The headphones didn't respond. Try again.", "Наушники не ответили. Попробуйте ещё раз.")))
             }
         }
         if channel == nil { channel = newChannel }
 
         // Handshake: protocol info, then the list of supported functions.
         guard try await request(MDR.getProtocolInfo(), timeout: 3, match: { $0.first == MDR.Cmd.connectRetProtocolInfo.rawValue }) != nil else {
-            throw HeadphonesError("Наушники не ответили на приветствие. Попробуйте ещё раз.")
+            throw HeadphonesError(tr("The headphones didn't answer the handshake. Try again.", "Наушники не ответили на приветствие. Попробуйте ещё раз."))
         }
         if let reply = try await request(MDR.getSupportFunction(), timeout: 3, match: { $0.first == MDR.Cmd.connectRetSupportFunction.rawValue }),
            let funcs = MDR.parseSupportFunctions(reply) {
@@ -338,7 +338,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             return
         }
         if MDR.statusIsAvailable(reply) == false {
-            throw HeadphonesError("Наушники сейчас не дают включить «\(name)». Так бывает во время звонка, с LE Audio или с голосовым управлением.")
+            throw HeadphonesError(tr("The headphones won't turn on \(name) right now. This happens during a call, over LE Audio or with the voice assistant on.", "Наушники сейчас не дают включить «\(name)». Так бывает во время звонка, с LE Audio или с голосовым управлением."))
         }
     }
 
@@ -346,7 +346,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     /// Sends a T1 command and waits for its ACK (up to 1 s).
     private func send(_ payload: [UInt8]) async throws {
-        guard let ch = channel else { throw HeadphonesError("Канал Bluetooth закрыт.") }
+        guard let ch = channel else { throw HeadphonesError(tr("The Bluetooth channel is closed.", "Канал Bluetooth закрыт.")) }
         var frame = MDR.encode(type: .command1, sequence: sendSequence, payload: payload)
         sendSequence = 1 - sendSequence
         waiterCounter += 1
@@ -356,7 +356,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             ch.writeSync(buf.baseAddress, length: UInt16(buf.count))
         }
         guard result == kIOReturnSuccess else {
-            throw HeadphonesError(String(format: "Ошибка отправки по Bluetooth (код 0x%08x).", result))
+            throw HeadphonesError(String(format: tr("Bluetooth send failed (code 0x%08x).", "Ошибка отправки по Bluetooth (код 0x%08x)."), result))
         }
         if ackArrived { return }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -441,7 +441,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
                 log("channel open, MTU \(rfcommChannel.getMTU())")
                 cont.resume()
             } else {
-                cont.resume(throwing: HeadphonesError(String(format: "Наушники не открыли канал управления (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз.", error)))
+                cont.resume(throwing: HeadphonesError(String(format: tr("The headphones didn't open the control channel (code 0x%08x). If the Sony app is open on your phone, close it and try again.", "Наушники не открыли канал управления (код 0x%08x). Если открыто приложение Sony на телефоне, закройте его и попробуйте ещё раз."), error)))
             }
         }
     }
@@ -464,7 +464,7 @@ final class Headphones: NSObject, IOBluetoothRFCOMMChannelDelegate {
             }
             if let cont = openContinuation {
                 openContinuation = nil
-                cont.resume(throwing: HeadphonesError("Наушники закрыли канал управления."))
+                cont.resume(throwing: HeadphonesError(tr("The headphones closed the control channel.", "Наушники закрыли канал управления.")))
             }
             if let w = ackWaiter { ackWaiter = nil; w.cont.resume() }
             if let w = replyWaiter { replyWaiter = nil; w.cont.resume(returning: nil) }

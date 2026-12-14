@@ -1,0 +1,2 @@
+/* Bluetooth permission prompt */
+"NSBluetoothAlwaysUsageDescription" = "Нужно, чтобы переключать режим прослушивания наушников Sony WH-1000XM6.";
