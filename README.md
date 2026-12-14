@@ -7,6 +7,20 @@ headphones (XM5, XM4, the WF series and so on) and most likely won't work with t
   <img src="docs/screenshot.png" width="352" alt="Sony Mode menu in the macOS menu bar: battery, listening mode and noise control">
 </p>
 
+## Download
+
+1. Download `SonyMode.zip` from the latest release on the
+   [Releases page](https://github.com/BulatNsbln/sony-mode/releases/latest).
+2. Unzip it and move `SonyMode.app` to Applications.
+3. Open it once. The app isn't signed with an Apple developer account, so macOS
+   blocks the first launch:
+   - macOS 15 and later: after the warning, go to System Settings → Privacy &
+     Security, scroll down and click **Open Anyway** next to Sony Mode.
+   - macOS 13 and 14: right-click the app, choose **Open**, then **Open** again.
+4. The first time you switch something, allow Bluetooth access.
+
+Prefer to build it yourself? See [Build from source](#build-from-source).
+
 ## What it is
 
 The WH-1000XM6 have listening modes (Background Music, Cinema) and noise
@@ -57,12 +71,12 @@ background: not on launch and not when they connect.
 ## Requirements
 
 - macOS 13 or later.
-- Command Line Tools (full Xcode is not needed). Check with `xcrun swiftc --version`.
+- To build from source: Command Line Tools (full Xcode is not needed). Check with `xcrun swiftc --version`.
   If the command is missing, run `xcode-select --install`.
 - Headphones connected to the Mac over Bluetooth (with multipoint they can be
   connected to your iPhone at the same time).
 
-## Build and install
+## Build from source
 
 ```bash
 git clone https://github.com/BulatNsbln/sony-mode.git
@@ -112,6 +126,12 @@ No code was copied from them, only the message formats:
 - battery: `22 00` or `22 08`, reply `23 <type> <percent> <charging>`;
 - noise control on the XM6: `66 19` reads, `68 19 01 <on> <mode> <voice> <level> <auto> <sensitivity>`
   writes. The app reads the current values first and changes only what's needed.
+
+## Releases
+
+`.github/workflows/release.yml` builds the app on GitHub's macOS machines and
+attaches `SonyMode.zip` to a release. It runs when a tag like `v1.0.1` is pushed,
+or by hand from the Actions tab (Release → Run workflow, with the tag name).
 
 ## Files
 
