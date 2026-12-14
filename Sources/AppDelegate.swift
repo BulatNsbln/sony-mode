@@ -120,6 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         levelItem.submenu = levelMenu
         levelItem.image = symbolImage("slider.horizontal.3", levelItem.title)
+        // Drawn as a row too, so its title lines up with the rows above.
+        MenuRowView.attach(to: levelItem, reserveImage: true)
         menu.addItem(levelItem)
 
         voiceItem.image = symbolImage("waveform.and.person.filled", voiceItem.title)
@@ -219,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         voiceItem.isEnabled = !working
 
         // Rows that keep the menu open draw from their items: redraw them.
-        let rows = Array(modeItems.values) + Array(noiseItems.values) + Array(levelItems.values) + [voiceItem]
+        let rows = Array(modeItems.values) + Array(noiseItems.values) + Array(levelItems.values) + [voiceItem, levelItem]
         for item in rows { (item.view as? MenuRowView)?.refresh() }
     }
 

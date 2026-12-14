@@ -4,7 +4,7 @@ import AppKit
 /// mode can be switched and the tick moves while the menu stays open.
 ///
 /// The row draws what its NSMenuItem says (title, image, tick, enabled,
-/// shortcut), so the rest of the app keeps setting those on the item and
+/// shortcut, submenu arrow), so the rest of the app keeps setting those on the item and
 /// only calls `refresh()` afterwards. The item keeps its action and key
 /// equivalent, so ⌘1–⌘6 still work.
 final class MenuRowView: NSView {
@@ -37,7 +37,12 @@ final class MenuRowView: NSView {
 
     /// Redraws after the item's title, state or enabled flag changed.
     func refresh() {
-        if let item = enclosingMenuItem { setAccessibilityLabel(item.title) }
+        if let item = enclosingMenuItem {
+            setAccessibilityLabel(item.title)
+            // A longer title (the level number) widens the row and the menu.
+            let width = preferredWidth(for: item)
+            if width > frame.width { setFrameSize(NSSize(width: width, height: frame.height)) }
+        }
         needsDisplay = true
     }
 
@@ -45,7 +50,8 @@ final class MenuRowView: NSView {
 
     private func preferredWidth(for item: NSMenuItem) -> CGFloat {
         let title = (item.title as NSString).size(withAttributes: [.font: Self.font]).width
-        let key = Self.shortcut(for: item).map { ($0 as NSString).size(withAttributes: [.font: Self.font]).width + 24 } ?? 0
+        let key = Self.shortcut(for: item).map { ($0 as NSString).size(withAttributes: [.font: Self.font]).width + 24 }
+            ?? (item.hasSubmenu ? 36 : 0)
         return max(reserveImage ? 220 : 90, ceil(titleX + title + key + 20))
     }
 
@@ -100,6 +106,11 @@ final class MenuRowView: NSView {
         drawText(item.title, x: titleX, color: main, alignRight: false)
         if let key = Self.shortcut(for: item) {
             drawText(key, x: bounds.maxX - 14, color: secondary, alignRight: true)
+        }
+        if item.hasSubmenu,
+           let arrow = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold)) {
+            drawTemplate(arrow, in: NSRect(x: bounds.maxX - 26, y: 0, width: 12, height: bounds.height), color: main)
         }
     }
 
