@@ -21,6 +21,11 @@ headphones (XM5, XM4, the WF series and so on) and most likely won't work with t
 
 Prefer to build it yourself? See [Build from source](#build-from-source).
 
+If the downloaded app doesn't work right for you (for example, a mode doesn't
+switch), download the source code and build the app yourself as described in
+[Build from source](#build-from-source). The ready-made build hasn't been
+tested on every macOS version.
+
 ## What it is
 
 The WH-1000XM6 have listening modes (Cinema, Background Music) and noise
